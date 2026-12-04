@@ -45,8 +45,63 @@ func run() -> void:
 	for i in 20:
 		main._physics_process(1.0 / 60)
 	check(main.world.p.x > start + 20, "Real keyboard handler moves player")
+	main.keys.clear()
+	key.physical_keycode = KEY_Z
+	main._input(key)
+	check(not main._actions().jump, "Z no longer jumps")
+	key.physical_keycode = KEY_W
+	main._input(key)
+	main._physics_process(1.0 / 60)
+	check(main.world.velocity.y < 0, "W jumps through the real keyboard handler")
+	main.keys.clear()
+	key.physical_keycode = KEY_CTRL
+	key.location = KEY_LOCATION_RIGHT
+	main._input(key)
+	check(not main._actions().fire, "Right Control does not fire")
+	key.location = KEY_LOCATION_LEFT
+	main._input(key)
+	main._physics_process(1.0 / 60)
+	check(main._actions().fire and main.world.charge > 0, "Left Control fires and starts charging")
+	key.location = KEY_LOCATION_RIGHT
+	key.pressed = false
+	main._input(key)
+	check(main._actions().fire, "Releasing Right Control does not interrupt held Left Control")
+	key.location = KEY_LOCATION_LEFT
+	main._input(key)
+	main._physics_process(1.0 / 60)
+	check(not main._actions().fire and main.world.charge == 0, "Releasing Left Control ends the charge")
+	key.location = KEY_LOCATION_UNSPECIFIED
+	key.pressed = true
 	main._focus_lost()
 	check(main.state == "pause" and main.keys.is_empty(), "Focus loss pauses and releases keys")
+	await process_frame
+	await process_frame
+	key.physical_keycode = KEY_TAB
+	main._input(key)
+	key.physical_keycode = KEY_ENTER
+	main._input(key)
+	check(main.state == "controls", "Pause menu opens keyboard controls with Tab and Enter")
+	await process_frame
+	await process_frame
+	var paused_time: float = main.world.time
+	var paused_position: Vector2 = main.world.p
+	key.physical_keycode = KEY_D
+	main._input(key)
+	for i in 20:
+		main._physics_process(1.0 / 60)
+	check(main.world.time == paused_time and main.world.p == paused_position, "Controls screen keeps gameplay frozen")
+	check(main.buttons[0].id == "pause", "Controls Back button leads to pause")
+	main._activate(main.buttons[0].id)
+	check(main.state == "pause" and main.keys.is_empty(), "Returning from controls stays paused and releases held keys")
+	for back_key in [KEY_ESCAPE, KEY_P]:
+		main._activate("controls")
+		key.physical_keycode = back_key
+		main._input(key)
+		check(main.state == "pause", "Controls shortcut returns to pause without resuming")
+	main._activate("help")
+	await process_frame
+	await process_frame
+	check(main.buttons[0].id == "title", "Title-screen help still returns to the title")
 	main._activate("resume")
 	check(main.state == "play" and not main._actions().right, "Resume does not retain movement")
 	main.touch.regions = main._control_positions(Vector2(960, 540))
@@ -88,7 +143,7 @@ func run() -> void:
 	for viewport_size in [Vector2i(960, 540), Vector2i(960, 1706), Vector2i(1169, 540)]:
 		root.size = viewport_size
 		await process_frame
-		for screen in ["title", "map", "help", "settings", "archive", "password", "cutscene", "play", "pause", "dead", "clear", "credits"]:
+		for screen in ["title", "map", "help", "controls", "settings", "archive", "password", "cutscene", "play", "pause", "dead", "clear", "credits"]:
 			main._set_state(screen)
 			await process_frame
 			await process_frame

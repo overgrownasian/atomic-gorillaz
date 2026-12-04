@@ -10,8 +10,10 @@ const DISPLAY = preload("res://assets/display.ttf")
 const UI = preload("res://assets/ui.ttf")
 const PIXEL = preload("res://assets/pixel.ttf")
 const CYAN_ART = preload("res://assets/cyan.webp")
+const CHARGE_SHADER = preload("res://assets/charge.gdshader")
 const PINK_ART = preload("res://assets/pink.webp")
 const MASCOT = preload("res://assets/mascot.webp")
+const NIB_ART = preload("res://assets/nib.tres")
 const BACKGROUNDS = [preload("res://assets/reactor.webp"), preload("res://assets/flats.webp"), preload("res://assets/port.webp"), preload("res://assets/city.webp")]
 const INK := Color("100e24")
 const CREAM := Color("fff2d5")
@@ -19,6 +21,12 @@ const GOLD := Color("ffda45")
 const PINK := Color("ff318e")
 const CYAN := Color("54efeb")
 const MUTED := Color("a49cb7")
+const TERRAIN_PALETTES := [
+	[Color("0b1824"), Color("20333e"), Color("3c5760"), Color("8aa6a4"), Color("9dcc69")],
+	[Color("211923"), Color("493b3a"), Color("746051"), Color("bba17d"), Color("e8ad66")],
+	[Color("0d1b31"), Color("263d56"), Color("46647d"), Color("9ac9db"), Color("93e1f0")],
+	[Color("18162c"), Color("39314d"), Color("62536e"), Color("ad98b9"), Color("ed72b3")]
+]
 
 var save := Save.new()
 var world := World.new()
@@ -46,6 +54,8 @@ var clear_time := 0.0
 var capture_path := ""
 var capture_ticks := 0
 var code_entry: LineEdit
+var charge_viewport: SubViewport
+var charge_material: ShaderMaterial
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -67,6 +77,7 @@ func _ready() -> void:
 	code_entry.text_submitted.connect(func(_text): _load_typed_code())
 	add_child(code_entry)
 	code_entry.hide()
+	_setup_charge_effect()
 	_web_status()
 	# Scripted captures exercise the same game scene with real rendering.
 	for arg in OS.get_cmdline_user_args():
@@ -88,6 +99,7 @@ func _process(dt: float) -> void:
 	shake = maxf(0, shake - dt)
 	message_time = maxf(0, message_time - dt)
 	clear_time += dt
+	_update_charge_effect()
 	queue_redraw()
 	if not capture_path.is_empty():
 		capture_ticks += 1
@@ -96,12 +108,38 @@ func _process(dt: float) -> void:
 			get_viewport().get_texture().get_image().save_png(capture_path)
 			get_tree().quit()
 
+func _setup_charge_effect() -> void:
+	charge_viewport = SubViewport.new()
+	charge_viewport.size = Vector2i(118, 89)
+	charge_viewport.transparent_bg = true
+	charge_viewport.disable_3d = true
+	charge_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(charge_viewport)
+	var sprite := Sprite2D.new()
+	sprite.texture = CYAN_ART
+	sprite.position = Vector2(59, 44.5)
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	charge_material = ShaderMaterial.new()
+	charge_material.shader = CHARGE_SHADER
+	charge_material.set_shader_parameter("charge_art", CYAN_ART)
+	sprite.material = charge_material
+	charge_viewport.add_child(sprite)
+
+func _update_charge_effect() -> void:
+	var visible_charge := world.charge > 0 and state in ["play", "pause", "dead", "clear"]
+	charge_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if visible_charge else SubViewport.UPDATE_DISABLED
+	if visible_charge:
+		charge_material.set_shader_parameter("charge", minf(1.0, world.charge / World.CHARGE_TIME))
+		charge_material.set_shader_parameter("effect_time", world.time)
+		charge_material.set_shader_parameter("animate", not save.reduced_motion)
+		charge_material.set_shader_parameter("charge_color", CYAN if world.flux >= World.FLUX_COST else Color("bd9875"))
+
 func _actions() -> Dictionary:
 	return {
 		"left": _held("left", [KEY_A, KEY_LEFT]),
 		"right": _held("right", [KEY_D, KEY_RIGHT]),
-		"jump": _held("jump", [KEY_SPACE, KEY_Z, KEY_UP]),
-		"fire": _held("fire", [KEY_J, KEY_X]),
+		"jump": _held("jump", [KEY_W, KEY_SPACE, KEY_UP]),
+		"fire": _held("fire", [KEY_CTRL]),
 		"dash": _held("dash", [KEY_K, KEY_SHIFT]),
 		"weapon": _held("weapon", [KEY_Q, KEY_C])
 	}
@@ -121,15 +159,20 @@ func _input(event: InputEvent) -> void:
 		code_entry.release_focus()
 	if event is InputEventKey:
 		var code: int = event.physical_keycode if event.physical_keycode else event.keycode
+		if code == KEY_CTRL and event.location == KEY_LOCATION_RIGHT:
+			return
 		keys[code] = event.pressed
 		if not event.pressed or event.echo:
+			return
+		if code in [KEY_ESCAPE, KEY_P] and state == "controls":
+			_set_state("pause")
 			return
 		if code in [KEY_ESCAPE, KEY_P] and state in ["play", "pause"]:
 			_set_state("pause" if state == "play" else "play")
 			return
 		if state == "play":
 			return
-		if state == "cutscene" and code in [KEY_ENTER, KEY_SPACE, KEY_Z]:
+		if state == "cutscene" and code in [KEY_ENTER, KEY_SPACE]:
 			_next_line()
 			return
 		if code == KEY_ESCAPE:
@@ -192,7 +235,7 @@ func _layout_changed() -> void:
 
 func _web_status() -> void:
 	if OS.has_feature("web"):
-		JavaScriptBridge.eval("document.getElementById('canvas').dataset.screen = %s; document.getElementById('canvas').dataset.progress = %s; document.getElementById('canvas').setAttribute('aria-label', %s);" % [JSON.stringify(state), JSON.stringify(str(save.cleared)), JSON.stringify("Atomic GorillaZ: " + state + ". Use Tab and Enter for menus. Move A/D, jump Space, fire J, dash K, weapon Q, pause Escape.")])
+		JavaScriptBridge.eval("document.getElementById('canvas').dataset.screen = %s; document.getElementById('canvas').dataset.progress = %s; document.getElementById('canvas').setAttribute('aria-label', %s);" % [JSON.stringify(state), JSON.stringify(str(save.cleared)), JSON.stringify("Atomic GorillaZ: " + state + ". Use Tab and Enter for menus. Move A/D, jump W or Space, fire Left Ctrl, dash K, weapon Q, pause Escape.")])
 
 func _button_at(at: Vector2) -> String:
 	for button in buttons:
@@ -240,6 +283,7 @@ func _activate(id: String) -> void:
 		"title": _set_state("title")
 		"map": _set_state("map")
 		"help": _set_state("help")
+		"controls": _set_state("controls")
 		"settings": _set_state("settings")
 		"archive": _set_state("archive")
 		"prologue": _cutscene(Campaign.INTRO, "archive", "PROLOGUE / BORROWED THUNDER")
@@ -372,7 +416,7 @@ func _draw() -> void:
 				_draw_overlay(size)
 		"cutscene": _draw_cutscene(size)
 		"password": _draw_password(size)
-		"help": _draw_help(size)
+		"help", "controls": _draw_help(size, state == "controls")
 		"settings": _draw_settings(size)
 		"archive": _draw_archive(size)
 		"credits": _draw_credits(size)
@@ -425,11 +469,11 @@ func _stripes(at: Vector2, count: int) -> void:
 	for i in count:
 		draw_colored_polygon(PackedVector2Array([at + Vector2(i * 18, 0), at + Vector2(i * 18 + 10, 0), at + Vector2(i * 18 + 2, 12), at + Vector2(i * 18 - 8, 12)]), GOLD)
 
-func _header(title: String, subtitle: String, size: Vector2) -> void:
+func _header(title: String, subtitle: String, size: Vector2, back_action := "title") -> void:
 	var portrait := size.y > size.x
 	_text(title, Vector2(44, 88 if portrait else 72), 65 if portrait else 48, CREAM, DISPLAY)
 	_wrapped(subtitle, Vector2(46, 153 if portrait else 104), size.x - 88, 31 if portrait else 21, MUTED)
-	_button("title", "Back", Rect2(size.x - 224, 35, 180, 85) if portrait else Rect2(size.x - 144, 35, 100, 48))
+	_button(back_action, "Back", Rect2(size.x - 224, 35, 180, 85) if portrait else Rect2(size.x - 144, 35, 100, 48))
 	draw_line(Vector2(44, 200 if portrait else 125), Vector2(size.x - 44, 200 if portrait else 125), Color("443450"), 2)
 
 func _draw_title(size: Vector2) -> void:
@@ -511,17 +555,14 @@ func _draw_game(size: Vector2) -> void:
 	var jitter := Vector2(sin(clock * 97), cos(clock * 83)) * shake * 12
 	draw_set_transform(Vector2(-camera, 0) * scale_factor + Vector2(0, top) + jitter, 0, Vector2.ONE * scale_factor)
 	var accent := Color(Campaign.STAGES[world.stage].color)
+	var terrain: Array = TERRAIN_PALETTES[world.stage]
+	for platform in world.platforms:
+		if platform.size.y == 14 and platform.end.x >= camera and platform.position.x <= camera + view_width:
+			_draw_platform_supports(platform, terrain)
 	for platform in world.platforms:
 		if platform.end.x < camera or platform.position.x > camera + view_width:
 			continue
-		draw_rect(platform, Color("1d2436"))
-		draw_rect(Rect2(platform.position, Vector2(platform.size.x, 3)), accent)
-		draw_rect(Rect2(platform.position + Vector2(0, 3), Vector2(platform.size.x, 5)), Color("4b5761"))
-		var tile_x := platform.position.x
-		while tile_x < platform.end.x - 15:
-			draw_rect(Rect2(tile_x + 3, platform.position.y + 12, 21, 17), Color("293548"))
-			draw_rect(Rect2(tile_x + 5, platform.position.y + 14, 2, 2), Color("73828b"))
-			tile_x += 28
+		_draw_platform(platform, terrain, camera, view_width)
 	for x in [1130, 2370]:
 		draw_rect(Rect2(x - 4, 178, 8, 48), Color("374658"))
 		draw_circle(Vector2(x, 182), 8, CYAN if world.checkpoint.x >= x else GOLD)
@@ -567,12 +608,17 @@ func _draw_game(size: Vector2) -> void:
 	if visible_player:
 		var pos := world.p + Vector2(0, bob)
 		var rect := Rect2(pos - Vector2(27, 38), Vector2(54, 39))
+		var art_texture: Texture2D = CYAN_ART
+		if world.charge > 0:
+			# Keep the original sprite aligned inside the eight-pixel render margin.
+			var margin := Vector2(8.0 * 54 / 102, 8.0 * 39 / 73)
+			rect.position -= margin
+			rect.size += margin * 2
+			art_texture = charge_viewport.get_texture()
 		if world.facing > 0:
-			rect.position.x += rect.size.x
+			# draw_texture_rect flips a negative width within the same rectangle.
 			rect.size.x *= -1
-		draw_texture_rect(CYAN_ART, rect, false)
-		if world.charge >= World.CHARGE_TIME:
-			draw_arc(pos - Vector2(0, 18), 24 + sin(clock * 14) * 2, 0, TAU, 24, GOLD if world.flux >= 25 else MUTED, 1)
+		draw_texture_rect(art_texture, rect, false)
 	# Nib follows a little above Zed, a visible party member from the prologue.
 	_draw_nib(world.p + Vector2(-world.facing * 33, -54 + sin(clock * 4) * 2), 0.7)
 	draw_set_transform(Vector2.ZERO)
@@ -586,7 +632,112 @@ func _draw_game(size: Vector2) -> void:
 			_draw_controls(size)
 		else:
 			touch.regions.clear()
-			_center("A/D  MOVE     SPACE  JUMP     J  FIRE     K  DASH     Q  WEAPON", Vector2(size.x / 2, size.y - 17), 16, CREAM)
+			_center("A/D  MOVE     W/SPACE  JUMP     LEFT CTRL  FIRE     K  DASH     Q  WEAPON", Vector2(size.x / 2, size.y - 17), 16, CREAM)
+
+func _draw_platform_supports(platform: Rect2, palette: Array) -> void:
+	var left := platform.position.x + 15
+	var right := platform.end.x - 15
+	var top := platform.end.y
+	var bottom := 226.0
+	var shadow: Color = palette[0]
+	var steel: Color = palette[2].darkened(0.35)
+	# These recessed braces sit behind the playable platform, like background girders.
+	for x in [left, right]:
+		draw_rect(Rect2(x - 4, top, 8, bottom - top), shadow)
+		draw_rect(Rect2(x - 2, top, 3, bottom - top), steel)
+		for y in range(int(top) + 6, int(bottom), 18):
+			draw_rect(Rect2(x - 4, y, 8, 3), palette[1])
+			draw_rect(Rect2(x - 1, y, 1, 1), palette[3])
+	var cross_y := top + 6
+	while cross_y + 24 < bottom:
+		draw_line(Vector2(left, cross_y), Vector2(right, cross_y + 24), shadow, 4)
+		draw_line(Vector2(left, cross_y), Vector2(right, cross_y + 24), steel, 1)
+		draw_line(Vector2(right, cross_y), Vector2(left, cross_y + 24), shadow, 3)
+		cross_y += 28
+	if world.stage in [0, 2]:
+		var pipe_x := left + 11
+		draw_rect(Rect2(pipe_x, top, 5, bottom - top), shadow)
+		draw_rect(Rect2(pipe_x + 1, top, 2, bottom - top), palette[4].darkened(0.45))
+
+func _draw_platform(platform: Rect2, palette: Array, camera: float, view_width: float) -> void:
+	var x := platform.position.x
+	var y := platform.position.y
+	var width := platform.size.x
+	var height := minf(platform.size.y, 270 - y)
+	var shadow: Color = palette[0]
+	var base: Color = palette[1]
+	var mid: Color = palette[2]
+	var light: Color = palette[3]
+	var trim: Color = palette[4]
+	draw_rect(Rect2(x, y, width, height), shadow)
+	# Three stepped shades make a readable, precisely aligned walkable lip.
+	draw_rect(Rect2(x, y, width, 1), light.lightened(0.15))
+	draw_rect(Rect2(x, y + 1, width, 2), mid)
+	draw_rect(Rect2(x, y + 3, width, 3), base)
+	draw_rect(Rect2(x, y + 6, width, 1), light.darkened(0.3))
+	var first := maxi(0, int((camera - x) / 48))
+	var last := mini(int(ceil(width / 48)), int(ceil((camera + view_width - x) / 48)) + 1)
+	for index in range(first, last):
+		var at := x + index * 48
+		var span := minf(48, platform.end.x - at)
+		if span < 8:
+			continue
+		# Cap joints, recessed bolts and a small indicator strip break up repetition.
+		draw_rect(Rect2(at + 2, y + 1, 1, 5), shadow)
+		draw_rect(Rect2(at + 4, y + 2, 2, 2), light)
+		draw_rect(Rect2(at + span - 5, y + 2, 2, 2), light)
+		draw_rect(Rect2(at + 9, y + 3, minf(18, span - 15), 1), trim.darkened(0.18))
+		if height <= 14:
+			draw_rect(Rect2(at + 2, y + 8, span - 4, 4), mid)
+			for vent_x in range(int(at) + 6, int(at + span) - 5, 7):
+				draw_rect(Rect2(vent_x, y + 8, 3, 4), shadow)
+			continue
+		var panel := Rect2(at + 3, y + 10, span - 5, minf(30, height - 12))
+		draw_rect(panel, base)
+		draw_line(panel.position, Vector2(panel.end.x - 1, panel.position.y), mid, 1)
+		draw_line(panel.position, Vector2(panel.position.x, panel.end.y), mid, 1)
+		draw_line(Vector2(panel.end.x, panel.position.y), panel.end, shadow, 2)
+		var pattern := (index + world.stage) % 3
+		if span >= 34 and panel.size.y >= 22:
+			if pattern == 0:
+				# Slatted ventilation with light catching each metal vane.
+				draw_rect(Rect2(at + 10, y + 14, span - 17, 19), shadow)
+				for vent_y in [16, 21, 26]:
+					draw_rect(Rect2(at + 11, y + vent_y, span - 19, 2), mid)
+					draw_rect(Rect2(at + 11, y + vent_y, span - 19, 1), light.darkened(0.35))
+			elif pattern == 1:
+				# Armored access hatch, chamfered inset and a tiny status light.
+				draw_rect(Rect2(at + 10, y + 14, span - 18, 18), shadow)
+				draw_rect(Rect2(at + 12, y + 16, span - 22, 14), mid)
+				draw_rect(Rect2(at + 13, y + 17, span - 24, 11), base)
+				draw_rect(Rect2(at + span - 17, y + 19, 4, 2), trim)
+				draw_line(Vector2(at + 15, y + 26), Vector2(at + span - 22, y + 19), mid, 1)
+			else:
+				# Exposed conduit with clamp rings, highlight and a ribbed socket.
+				draw_rect(Rect2(at + 7, y + 19, span - 10, 8), shadow)
+				draw_rect(Rect2(at + 8, y + 20, span - 12, 5), trim.darkened(0.55))
+				draw_rect(Rect2(at + 8, y + 20, span - 12, 1), trim.darkened(0.1))
+				for clamp_x in [at + 14, at + span - 13]:
+					draw_rect(Rect2(clamp_x, y + 17, 4, 12), mid)
+					draw_rect(Rect2(clamp_x, y + 17, 1, 12), light)
+			for bolt in [panel.position + Vector2(2, 2), panel.end - Vector2(4, 4)]:
+				draw_rect(Rect2(bolt, Vector2(2, 2)), light.darkened(0.2))
+		if height > 40:
+			draw_rect(Rect2(at, y + 41, span, 2), mid)
+			draw_rect(Rect2(at + 5, y + 43, span - 9, 1), shadow)
+	# Exposed platform ends carry dark diagonal safety stripes and a steel end cap.
+	for end_x in [x, x + width - 20]:
+		if width < 40:
+			break
+		draw_rect(Rect2(end_x, y + 7, 20, 5), GOLD.darkened(0.18))
+		for step in [0, 7, 14]:
+			draw_line(Vector2(end_x + step, y + 11), Vector2(end_x + step + 4, y + 7), shadow, 3)
+	for edge_x in [x, x + width - 3]:
+		draw_rect(Rect2(edge_x, y + 12, 3, maxf(0, height - 12)), mid)
+	if world.stage == 2:
+		# Frozen pipes have short icicles tucked under the ledge, not on the landing edge.
+		for ice_x in range(int(maxf(x, camera)) + 12, int(minf(x + width - 5, camera + view_width)), 32):
+			draw_colored_polygon(PackedVector2Array([Vector2(ice_x, y + 7), Vector2(ice_x + 4, y + 7), Vector2(ice_x + 1, y + 14)]), Color("b2e1e5"))
 
 func _draw_robot(at: Vector2, flying: bool, color: Color) -> void:
 	draw_rect(Rect2(at - Vector2(13, 23), Vector2(26, 19)), Color("352744"))
@@ -602,11 +753,8 @@ func _draw_robot(at: Vector2, flying: bool, color: Color) -> void:
 			draw_rect(Rect2(at + Vector2(x - 2, -5), Vector2(4, 4)), INK)
 
 func _draw_nib(at: Vector2, factor := 1.0) -> void:
-	draw_rect(Rect2(at - Vector2(9, 7) * factor, Vector2(18, 14) * factor), GOLD)
-	draw_rect(Rect2(at - Vector2(6, 4) * factor, Vector2(12, 7) * factor), INK)
-	draw_rect(Rect2(at + Vector2(-4, -2) * factor, Vector2(3, 3) * factor), CYAN)
-	draw_rect(Rect2(at + Vector2(2, -2) * factor, Vector2(3, 3) * factor), CYAN)
-	draw_line(at + Vector2(-13, -9) * factor, at + Vector2(13, -9) * factor, CREAM, 2 * factor)
+	var size := Vector2(36, 24) * factor
+	draw_texture_rect(NIB_ART, Rect2(at - size / 2, size), false)
 
 func _draw_hud(size: Vector2, portrait: bool) -> void:
 	if portrait:
@@ -694,8 +842,11 @@ func _draw_overlay(size: Vector2) -> void:
 			_button("password", "Save password grid", Rect2(60, y + 445, size.x - 120, 110))
 		else:
 			_button("resume" if state == "pause" else "retry", "Resume" if state == "pause" else "Back in the fight", Rect2(60, y + 220, size.x - 120, 115), true)
-			_button("retry" if state == "pause" else "map", "Restart checkpoint" if state == "pause" else "District select", Rect2(60, y + 365, size.x - 120, 110))
-			_button("map" if state == "pause" else "title", "District select" if state == "pause" else "Title screen", Rect2(60, y + 505, size.x - 120, 110))
+			if state == "pause":
+				_button("controls", "Keyboard controls", Rect2(60, y + 365, size.x - 120, 110))
+			var offset := 140 if state == "pause" else 0
+			_button("retry" if state == "pause" else "map", "Restart checkpoint" if state == "pause" else "District select", Rect2(60, y + 365 + offset, size.x - 120, 110))
+			_button("map" if state == "pause" else "title", "District select" if state == "pause" else "Title screen", Rect2(60, y + 505 + offset, size.x - 120, 110))
 		return
 	var y := size.y / 2 - 175
 	if state == "clear":
@@ -715,10 +866,11 @@ func _draw_overlay(size: Vector2) -> void:
 	else:
 		_center("TAKE A BREATHER", Vector2(cx, y + 55), 50, CREAM, DISPLAY)
 		_center("The city can wait a minute.", Vector2(cx, y + 97), 24, MUTED)
-		_button("resume", "Resume", Rect2(cx - 150, y + 135, 300, 52), true)
-		_button("retry", "Restart checkpoint", Rect2(cx - 150, y + 202, 300, 48))
-		_button("map", "District select", Rect2(cx - 150, y + 265, 300, 48))
-		_button("title", "Title screen", Rect2(cx - 150, y + 328, 300, 48))
+		_button("resume", "Resume", Rect2(cx - 150, y + 125, 300, 52), true)
+		_button("controls", "Keyboard controls", Rect2(cx - 150, y + 190, 300, 48))
+		_button("retry", "Restart checkpoint", Rect2(cx - 150, y + 250, 300, 48))
+		_button("map", "District select", Rect2(cx - 150, y + 310, 300, 48))
+		_button("title", "Title screen", Rect2(cx - 150, y + 370, 300, 48))
 
 func _draw_cutscene(size: Vector2) -> void:
 	var portrait := size.y > size.x
@@ -734,7 +886,7 @@ func _draw_cutscene(size: Vector2) -> void:
 		hero_size = Vector2(size.x * 0.82, size.x * 0.82 * 176 / 246)
 	var speaker: String = line[2]
 	if speaker == "nib":
-		_draw_nib(Vector2(size.x / 2, art_height * 0.62 + drift), 6)
+		_draw_nib(Vector2(size.x / 2, art_height * 0.62 + drift), 14 if portrait else 10)
 	else:
 		var texture: Texture2D = MASCOT if speaker in ["pink", "enemy", "city"] else CYAN_ART
 		var position := Vector2(size.x / 2, art_height * 0.55 + drift) - hero_size / 2 if portrait else Vector2(size.x * 0.56, art_height * 0.33 + drift) - hero_size * 0.25
@@ -747,7 +899,7 @@ func _draw_cutscene(size: Vector2) -> void:
 	draw_rect(portrait_box, Color("30203f"))
 	draw_rect(portrait_box, Color("725570"), false, 2)
 	if speaker == "nib":
-		_draw_nib(portrait_box.get_center(), 4)
+		_draw_nib(portrait_box.get_center(), 5 if portrait else 3)
 	else:
 		draw_texture_rect(CYAN_ART if speaker == "cyan" else PINK_ART, Rect2(portrait_box.position + Vector2(6, 17), Vector2(198, 142) if portrait else Vector2(116, 83)), false)
 	var text_x := 280.0 if portrait else 190.0
@@ -811,10 +963,13 @@ func _draw_settings(size: Vector2) -> void:
 	_button("motion", "Reduced motion: " + ("on" if save.reduced_motion else "off"), Rect2(x, y + 225, 420, 55))
 	_center("Touch controls stay available on phones. Options save on this device.", Vector2(size.x / 2, y + 319), 20, MUTED)
 
-func _draw_help(size: Vector2) -> void:
-	_header("How to play", "Simple moves. A little timing. A lot of borrowed thunder.", size)
+func _draw_help(size: Vector2, from_pause := false) -> void:
+	if from_pause:
+		_header("Keyboard controls", "Game paused. Press Escape or Back to return.", size, "pause")
+	else:
+		_header("How to play", "Simple moves. A little timing. A lot of borrowed thunder.", size)
 	var portrait := size.y > size.x
-	var rows := [["MOVE", "A / D or arrows", "Use the left thumb buttons."], ["JUMP", "Space / Z / Up", "Hold for height. Jump against walls to climb."], ["FIRE", "J / X", "Tap for a bolt. Hold and release for Overcharge."], ["DASH", "K / Shift", "Catch enemy shots to gain 25 flux. Watch the cooldown."], ["WEAPON", "Q / C", "Switch earned weapons. Charged attacks cost 25 flux."], ["PAUSE", "P / Escape", "Take a break or restart your checkpoint."]]
+	var rows := [["MOVE", "A / D or arrows", "Move left or right."], ["JUMP", "W / Space / Up", "Hold for height. Jump against walls to climb."], ["FIRE", "Left Ctrl", "Tap for a bolt. Hold and release for Overcharge."], ["DASH", "K / Shift", "Catch enemy shots to gain 25 flux. Watch the cooldown."], ["WEAPON", "Q / C", "Switch earned weapons. Charged attacks cost 25 flux."], ["PAUSE", "P / Escape", "Take a break or restart your checkpoint."]]
 	var y := 260.0 if portrait else 165.0
 	for row in rows:
 		_text(row[0], Vector2(44, y + 12), 20 if portrait else 11, CYAN, PIXEL)

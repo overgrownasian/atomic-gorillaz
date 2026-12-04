@@ -13,14 +13,20 @@ For desktop development, open [`project.godot`](project.godot) in Godot 4.5.1 or
 | Action | Keyboard | Touch |
 | --- | --- | --- |
 | Move | A / D or left / right arrows | Left thumb arrows |
-| Jump / wall jump | Space / Z / up arrow | Jump; hold for height |
-| Fire | J / X | Tap Fire |
+| Jump / wall jump | W / Space / up arrow | Jump; hold for height |
+| Fire | Left Ctrl | Tap Fire |
 | Overcharge | Hold Fire for 0.65 seconds, then release | Hold and release Fire |
 | Dash | K / Shift | Dash |
 | Change weapon | Q / C | Weapon |
 | Pause | P / Escape | Pause in the upper corner |
 | Menus | Tab / arrows, Enter / Space | Tap |
 | Cutscenes | Enter / Space to reveal or advance; Escape to skip | Continue or Skip scene |
+
+In a browser, **Ctrl+W** may close the tab. Use **Space** to jump while holding Left Ctrl, or play the native Godot build. Fullscreen requests keyboard capture when supported.
+
+While paused, choose **Keyboard controls** to review the bindings. The game stays paused; **Back**, **Escape**, or **P** returns to the pause menu. Startup uses the original Overgrownasian Studios splash from Atomic Gorillas.
+
+Charging lights up Zed's silhouette with cycling electrical arcs; reduced motion holds the effect steady. Industrial terrain has riveted plates, vents, pipes and support girders with a different palette for each district. Nib has a dedicated gold-and-cyan drone sprite shared by gameplay and cutscenes.
 
 Dash absorbs **projectiles**, granting 25 flux each. It does not protect against contact or falls. A charged attack costs 25 flux. Dashing has a short recovery period. Gold shards refill flux, and every 15 shards raises your rank and heals two health. Cyan packs heal; checkpoint beacons restore health and at least 75 flux. Retry keeps the run's collected shards and defeated regular enemies.
 

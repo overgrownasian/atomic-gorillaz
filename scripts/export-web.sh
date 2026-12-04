@@ -9,6 +9,6 @@ touch build/.gdignore
 "$engine" --headless --path . --script res://tests/test_ui.gd
 "$engine" --headless --path . --script res://tests/playthrough.gd
 "$engine" --headless --path . --export-release Web build/web/index.html
-cp assets/mascot.webp assets/icon.svg build/web/
+cp assets/studio-splash.png assets/icon.svg build/web/
 cp docs/STORY.md build/web/story.txt
 touch build/web/.nojekyll
