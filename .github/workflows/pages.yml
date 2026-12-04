@@ -1,0 +1,65 @@
+name: Build and deploy Atomic GorillaZ
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GODOT_VERSION: "4.5.1"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot and export templates
+        run: |
+          set -euo pipefail
+          release="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable"
+          base="Godot_v${GODOT_VERSION}-stable"
+          curl -fLsS --retry 3 "$release/${base}_linux.x86_64.zip" -o "$RUNNER_TEMP/godot.zip"
+          curl -fLsS --retry 3 "$release/${base}_export_templates.tpz" -o "$RUNNER_TEMP/templates.zip"
+          unzip -oq "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          template_dir="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$template_dir"
+          unzip -ojq "$RUNNER_TEMP/templates.zip" 'templates/web_nothreads_release.zip' 'templates/linux_release.x86_64' -d "$template_dir"
+          echo "GODOT_BIN=$RUNNER_TEMP/${base}_linux.x86_64" >> "$GITHUB_ENV"
+      - name: Check and export web game
+        run: bash scripts/export-web.sh
+      - name: Export desktop game
+        run: |
+          mkdir -p build/linux
+          "$GODOT_BIN" --headless --path . --export-release Linux build/linux/atomic-gorillaz.x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Atomic-GorillaZ-Linux
+          path: build/linux/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
