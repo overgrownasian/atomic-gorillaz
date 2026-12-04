@@ -625,7 +625,7 @@ func _draw_game(size: Vector2) -> void:
 	if portrait:
 		draw_rect(Rect2(0, top + 270 * scale_factor, size.x, size.y), INK)
 		_text(Campaign.STAGES[selected].name, Vector2(44, top + 270 * scale_factor + 74), 56, accent, DISPLAY)
-		_wrapped("Reach the guardian. Dash through its shots, then release an Overcharge while its reactor is exposed.", Vector2(44, top + 270 * scale_factor + 132), size.x - 88, 36, MUTED)
+		_wrapped("Slide the left pad to move. Hold FIRE, slide that thumb to JUMP or DASH, then lift to shoot. Catch enemy shots with a dash to refill flux.", Vector2(44, top + 270 * scale_factor + 132), size.x - 88, 36, MUTED)
 	_draw_hud(size, portrait)
 	if state == "play":
 		if save.touch or OS.has_feature("mobile") or DisplayServer.is_touchscreen_available():
@@ -757,6 +757,9 @@ func _draw_nib(at: Vector2, factor := 1.0) -> void:
 	draw_texture_rect(NIB_ART, Rect2(at - size / 2, size), false)
 
 func _draw_hud(size: Vector2, portrait: bool) -> void:
+	var notice: String = world.notice
+	if not touch.regions.is_empty() and notice.begins_with("Dash through shots"):
+		notice = "Hold FIRE, slide to JUMP or DASH, lift to shoot."
 	if portrait:
 		draw_rect(Rect2(0, 0, size.x, 200), INK)
 		_text("ZED", Vector2(30, 42), 22, CYAN, PIXEL)
@@ -769,13 +772,13 @@ func _draw_hud(size: Vector2, portrait: bool) -> void:
 		var names := ["BUSTER", "SPLIT", "QUAKE", "FROST"]
 		_text(names[world.weapons[world.weapon]], Vector2(630, 140), 18, CYAN, PIXEL)
 		if state == "play":
-			_button("pause", "II", Rect2(size.x - 150, 25, 115, 85))
+			_button("pause", "II", Rect2(size.x - 164, 22, 132, 132))
 		if world.boss.active:
 			draw_rect(Rect2(30, 172, size.x - 60, 17), Color("342d45"))
 			draw_rect(Rect2(30, 172, (size.x - 60) * maxf(0, float(world.boss.hp) / world.boss.max_hp), 17), PINK)
 			_center(Campaign.STAGES[selected].boss + (" / EXPOSED" if world.boss.exposed else " / SHIELDED"), Vector2(size.x / 2, 229), 28, CREAM)
 		elif world.notice_time > 0:
-			_center(world.notice, Vector2(size.x / 2, 220), 27, CREAM)
+			_center(notice, Vector2(size.x / 2, 220), 27, CREAM)
 		return
 	draw_rect(Rect2(0, 0, size.x, 77 if not portrait else 137), Color(0.045, 0.035, 0.09, 0.94))
 	_text("ZED", Vector2(24, 26), 12, CYAN, PIXEL)
@@ -791,7 +794,7 @@ func _draw_hud(size: Vector2, portrait: bool) -> void:
 	_text(weapon_names[world.weapons[world.weapon]], Vector2(588, 27), 11, CYAN, PIXEL)
 	_text("Hold fire to charge", Vector2(588, 53), 17, MUTED)
 	if state == "play":
-		_button("pause", "II", Rect2(size.x - 80, 14, 58, 50))
+		_button("pause", "II", Rect2(size.x - 100, 8, 80, 80))
 	if world.boss.active:
 		var width := minf(size.x - 80, 430)
 		var x := (size.x - width) / 2
@@ -801,30 +804,68 @@ func _draw_hud(size: Vector2, portrait: bool) -> void:
 		_center(Campaign.STAGES[selected].boss + (" / EXPOSED" if world.boss.exposed else " / SHIELDED"), Vector2(size.x / 2, y + 26), 15, CREAM)
 	elif world.notice_time > 0:
 		var y := 115.0 if portrait else 102.0
-		_center(world.notice, Vector2(size.x / 2, y), 20 if portrait else 18, CREAM)
+		_center(notice, Vector2(size.x / 2, y), 20 if portrait else 18, CREAM)
 
 func _control_positions(size: Vector2) -> Dictionary:
-	if size.y > size.x:
-		var base := size.y - 180
-		return {"left": Rect2(30, base - 30, 145, 145), "right": Rect2(200, base - 30, 145, 145), "dash": Rect2(size.x - 390, base + 25, 130, 130), "fire": Rect2(size.x - 390, base - 160, 160, 160), "jump": Rect2(size.x - 190, base - 65, 155, 155), "weapon": Rect2(size.x - 190, base + 110, 155, 70)}
-	var y := size.y - 78
-	return {"left": Rect2(24, y - 55, 108, 108), "right": Rect2(148, y - 55, 108, 108), "dash": Rect2(size.x - 356, y - 35, 92, 92), "fire": Rect2(size.x - 244, y - 64, 116, 116), "jump": Rect2(size.x - 112, y - 119, 100, 100), "weapon": Rect2(size.x - 116, y + 2, 92, 52)}
+	var unit := 1.5 if size.y > size.x else 1.0
+	var edge := 32 * unit
+	var bottom := size.y - edge
+	var right := size.x - edge
+	# A continuous left rocker and a close right-thumb cluster. Every target is
+	# inset from the safe canvas; the browser has already removed notch/home areas.
+	return {
+		"left": Rect2(edge, bottom - 112 * unit, 112 * unit, 112 * unit),
+		"right": Rect2(edge + 112 * unit, bottom - 112 * unit, 112 * unit, 112 * unit),
+		"fire": Rect2(right - 244 * unit, bottom - 148 * unit, 116 * unit, 116 * unit),
+		"jump": Rect2(right - 112 * unit, bottom - 112 * unit, 112 * unit, 112 * unit),
+		"dash": Rect2(right - 100 * unit, bottom - 230 * unit, 100 * unit, 100 * unit),
+		"weapon": Rect2(right - 244 * unit, bottom - 256 * unit, 116 * unit, 90 * unit)
+	}
+
+func _touch_pill(box: Rect2, color: Color) -> void:
+	var radius := box.size.y / 2
+	var outline := PackedVector2Array()
+	# One polygon avoids darker overlap seams in translucent rounded controls.
+	for side in [1, -1]:
+		var center := Vector2(box.end.x - radius if side == 1 else box.position.x + radius, box.position.y + radius)
+		for step in 17:
+			var angle := -PI / 2 + step * PI / 16 + (PI if side == -1 else 0.0)
+			outline.append(center + Vector2.from_angle(angle) * radius)
+	draw_colored_polygon(outline, color)
 
 func _draw_controls(size: Vector2) -> void:
 	touch.regions = _control_positions(size)
 	var names := {"left": "<", "right": ">", "dash": "DASH", "fire": "FIRE", "jump": "JUMP", "weapon": "WEAPON"}
+	var unit := 1.5 if size.y > size.x else 1.0
+	var pad: Rect2 = touch.regions.left.merge(touch.regions.right)
+	_touch_pill(pad, Color(CREAM, 0.5))
+	_touch_pill(pad.grow(-2 * unit), Color("17162be6"))
+	draw_line(pad.get_center() - Vector2(0, 30 * unit), pad.get_center() + Vector2(0, 30 * unit), Color(CREAM, 0.25), 2 * unit)
+	var actions := _actions()
 	for action in touch.regions:
 		var box: Rect2 = touch.regions[action]
-		var held: bool = _actions()[action]
+		var held: bool = actions[action]
 		var color := GOLD if action == "fire" else (CYAN if action == "jump" else CREAM)
-		draw_rect(box, Color(0.035, 0.03, 0.08, 0.72 if not held else 0.95))
-		draw_rect(box, Color(color, 0.85 if held else 0.5), false, 3 if held else 2)
-		var label_size := 38 if size.y > size.x else (30 if action in ["left", "right"] else 22)
+		var center := box.get_center()
+		var radius := box.size.y / 2 - 2 * unit
+		if action in ["left", "right"]:
+			if held:
+				draw_circle(center, radius - 6 * unit, Color(CYAN, 0.3))
+		elif action == "weapon":
+			_touch_pill(box, Color(color, 0.85 if held else 0.45))
+			_touch_pill(box.grow(-2 * unit), Color("17162be6"))
+		else:
+			draw_circle(center + Vector2(0, 4 * unit), radius, Color(INK, 0.65))
+			draw_circle(center, radius, Color("17162bd9"))
+			if held:
+				draw_circle(center, radius - 3 * unit, Color(color, 0.22))
+			draw_arc(center, radius, 0, TAU, 48, Color(color, 0.95 if held else 0.65), (3 if held else 2) * unit)
+		var label_size := int((44 if action in ["left", "right"] else (20 if action == "weapon" else 26)) * unit)
 		_center(names[action], box.get_center() + Vector2(0, label_size * 0.3), label_size, color, DISPLAY)
 		if action == "fire" and world.charge > 0:
-			draw_rect(Rect2(box.position + Vector2(5, box.size.y - 10), Vector2((box.size.x - 10) * minf(1, world.charge / World.CHARGE_TIME), 5)), GOLD)
+			draw_arc(center, radius - 7 * unit, -PI / 2, -PI / 2 + TAU * minf(1, world.charge / World.CHARGE_TIME), 48, GOLD, 3 * unit)
 		if action == "dash" and world.dash_cooldown > 0:
-			draw_rect(Rect2(box.position + Vector2(5, box.size.y - 10), Vector2((box.size.x - 10) * world.dash_cooldown / 0.8, 5)), MUTED)
+			draw_arc(center, radius - 7 * unit, -PI / 2, -PI / 2 + TAU * minf(1, world.dash_cooldown / 0.8), 40, MUTED, 3 * unit)
 
 func _draw_overlay(size: Vector2) -> void:
 	buttons.clear()

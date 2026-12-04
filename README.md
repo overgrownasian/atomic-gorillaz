@@ -26,6 +26,8 @@ In a browser, **Ctrl+W** may close the tab. Use **Space** to jump while holding 
 
 While paused, choose **Keyboard controls** to review the bindings. The game stays paused; **Back**, **Escape**, or **P** returns to the pause menu. Startup uses the original Overgrownasian Studios splash from Atomic Gorillas.
 
+On phones, use the continuous left thumb pad and the compact right action cluster. To jump while charging with just two thumbs, **hold Fire, slide that thumb onto Jump or Dash, then lift to fire**. Sliding back to Fire releases Jump while keeping the charge. The canvas fits the phone's visible safe area, including notches, the home indicator, browser bars and rotation. Buttons stay inset from the edges with at least 44 CSS-pixel targets at the tested phone sizes.
+
 Charging lights up Zed's silhouette with cycling electrical arcs; reduced motion holds the effect steady. Industrial terrain has riveted plates, vents, pipes and support girders with a different palette for each district. Nib has a dedicated gold-and-cyan drone sprite shared by gameplay and cutscenes.
 
 Dash absorbs **projectiles**, granting 25 flux each. It does not protect against contact or falls. A charged attack costs 25 flux. Dashing has a short recovery period. Gold shards refill flux, and every 15 shards raises your rank and heals two health. Cyan packs heal; checkpoint beacons restore health and at least 75 flux. Retry keeps the run's collected shards and defeated regular enemies.
@@ -64,7 +66,7 @@ godot --headless --path . --script res://tests/test_ui.gd
 godot --headless --path . --script res://tests/playthrough.gd
 ```
 
-The UI suite also checks button bounds when run with a real display. `tests/browser_smoke.py` requires Python Playwright and Chromium; it exercises the actual Web export on desktop and phone-sized landscape/portrait viewports, including simultaneous touch input and a password restore. The test's Chromium path is `/usr/bin/chromium`.
+The UI suite checks touch-target size, spacing, safe bounds and two-thumb charge/jump/dash behavior. `tests/browser_smoke.py` requires Python Playwright and Chromium; it exercises the actual Web export on desktop and phone-sized landscape/portrait viewports, including simultaneous touch input and a password restore. With the server running, `python tests/mobile_layout.py` adds simulated notch/home-indicator insets, 2×/3× pixel density, rotation while touching, browser-height changes, fullscreen and edge-button taps. Both browser suites use `/usr/bin/chromium`.
 
 ## Project map
 

@@ -114,6 +114,47 @@ func run() -> void:
 	check(main._actions().right and main._actions().jump and main._actions().fire, "Game screen routes three simultaneous fingers")
 	main._layout_changed()
 	check(main.touch.fingers.is_empty(), "Rotation clears touches")
+	main.world.start(0)
+	for pair in [[0, "right"], [1, "fire"]]:
+		var event := InputEventScreenTouch.new()
+		event.index = pair[0]
+		event.position = main.touch.regions[pair[1]].get_center()
+		event.pressed = true
+		main._input(event)
+	for i in 42:
+		main._physics_process(1.0 / 60)
+	var slide := InputEventScreenDrag.new()
+	slide.index = 1
+	slide.position = main.touch.regions.jump.get_center()
+	main._input(slide)
+	main._physics_process(1.0 / 60)
+	check(main.world.velocity.y < 0 and main.world.charge >= main.World.CHARGE_TIME, "Two-thumb slide jumps in-game while preserving Overcharge")
+	slide.position = main.touch.regions.dash.get_center()
+	main._input(slide)
+	main._physics_process(1.0 / 60)
+	check(main.world.dash > 0 and main._actions().fire, "Action thumb can roll onto Dash without losing charge")
+	var lift := InputEventScreenTouch.new()
+	lift.index = 1
+	lift.pressed = false
+	lift.position = slide.position
+	main._input(lift)
+	main._physics_process(1.0 / 60)
+	check(main.world.charge == 0 and main.world.bullets.any(func(b): return b.friendly and b.damage >= 6), "Lifting the action thumb fires the charged shot")
+	check(main._actions().right, "Lifting the action thumb keeps the movement thumb active")
+	main._layout_changed()
+	check(not main._actions().fire and not main._actions().right, "Rotation also releases latched charge and movement")
+	# Use CSS-sized safe content areas, including small phones and notched landscape.
+	for phone in [Vector2(320, 548), Vector2(390, 763), Vector2(430, 839), Vector2(568, 320), Vector2(667, 375), Vector2(750, 369), Vector2(838, 409), Vector2(1024, 748)]:
+		var scale := minf(phone.x / 960, phone.y / 540)
+		var logical: Vector2 = phone / scale
+		var controls: Dictionary = main._control_positions(logical)
+		for action in controls:
+			var target: Rect2 = controls[action]
+			check(Rect2(Vector2.ZERO, logical).grow(-24).encloses(target), "%s stays comfortably inside safe canvas %s" % [action, phone])
+			check(target.size.x * scale >= 44 and target.size.y * scale >= 44, "%s has a 44 CSS-pixel touch target at %s" % [action, phone])
+			for other in controls:
+				if action < other:
+					check(not target.intersects(controls[other]), "%s and %s do not overlap at %s" % [action, other, phone])
 	main.world.p = Vector2(2490, 226)
 	main._physics_process(1.0 / 60)
 	check(main.state == "cutscene", "Guardian encounter opens boss cutscene")

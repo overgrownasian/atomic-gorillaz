@@ -11,9 +11,24 @@
   $GODOT_HEAD_INCLUDE
   <style>
     * { box-sizing: border-box; }
+    :root {
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+      --view-width: 100vw; --view-height: 100dvh;
+      --view-left: 0px; --view-top: 0px;
+    }
     html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #100e24; color: #fff2d5; overscroll-behavior: none; }
     body { font: 16px/1.5 system-ui, sans-serif; }
-    #game { position: fixed; top: env(safe-area-inset-top); bottom: env(safe-area-inset-bottom); left: env(safe-area-inset-left); right: env(safe-area-inset-right); }
+    #game {
+      position: fixed;
+      left: calc(var(--view-left) + var(--safe-left));
+      top: calc(var(--view-top) + var(--safe-top));
+      width: calc(var(--view-width) - var(--safe-left) - var(--safe-right));
+      height: calc(var(--view-height) - var(--safe-top) - var(--safe-bottom));
+      overflow: hidden;
+    }
     canvas { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
     #loading { position: fixed; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 360px); align-items: center; gap: 24px; padding: 24px; background: #110d1d; }
     #loading[hidden] { display: none; }
@@ -25,9 +40,10 @@
     button { background: #ffda45; color: #100e24; border: 0; min-height: 48px; padding: 10px 28px; font: 800 18px system-ui, sans-serif; cursor: pointer; }
     button:focus-visible, a:focus-visible { outline: 3px solid #54efeb; outline-offset: 4px; }
     a { color: #54efeb; }
-    #fullscreen { position: fixed; bottom: 5px; left: 50%; transform: translateX(-50%); min-height: 28px; padding: 2px 12px; background: #100e24cc; color: #fff2d5; font-size: 12px; z-index: 2; }
+    #fullscreen { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); min-height: 36px; padding: 2px 12px; background: #100e24cc; color: #fff2d5; font-size: 12px; z-index: 2; }
     #fullscreen[hidden] { display: none; }
     body:has(canvas:not([data-screen="play"])) #fullscreen { display: none; }
+    @media (pointer: coarse) { #fullscreen { min-height: 44px; } }
     @media (max-aspect-ratio: 1/1) {
       #loading { display: block; padding: 0; }
       #splash { position: absolute; inset: 0; height: 100%; }
@@ -36,7 +52,10 @@
   </style>
 </head>
 <body>
-  <main id="game"><canvas id="canvas" tabindex="0" aria-label="Atomic GorillaZ action game. Move with A and D, jump with W or Space, fire with Left Ctrl, dash with K, switch weapons with Q, pause with Escape. Touch buttons are available.">A WebGL 2 browser is required.</canvas></main>
+  <main id="game">
+    <canvas id="canvas" tabindex="0" aria-label="Atomic GorillaZ action game. Move with A and D, jump with W or Space, fire with Left Ctrl, dash with K, switch weapons with Q, pause with Escape. Touch buttons are available.">A WebGL 2 browser is required.</canvas>
+    <button id="fullscreen" hidden aria-label="Enter fullscreen">Fullscreen</button>
+  </main>
   <section id="loading" aria-label="Loading Atomic GorillaZ">
     <img id="splash" src="studio-splash.png" alt="Overgrownasian Studios">
     <div id="loading-panel">
@@ -48,7 +67,6 @@
       <a href="story.txt" target="_blank" rel="noopener">Read Borrowed Thunder</a>
     </div>
   </section>
-  <button id="fullscreen" hidden aria-label="Enter fullscreen">Fullscreen</button>
   <script src="$GODOT_URL"></script>
   <script>
     const config = $GODOT_CONFIG;
@@ -59,6 +77,32 @@
     const progress = document.getElementById('progress');
     const launch = document.getElementById('launch');
     const fullscreen = document.getElementById('fullscreen');
+    const game = document.getElementById('game');
+    // Godot's full-window policy ignores the safe-area container. Own the canvas
+    // size here so rendering and touch coordinates use the same visible rectangle.
+    function fitCanvas() {
+      const rect = game.getBoundingClientRect();
+      const ratio = window.devicePixelRatio || 1;
+      const width = Math.max(1, Math.round(rect.width * ratio));
+      const height = Math.max(1, Math.round(rect.height * ratio));
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
+    }
+    function fitViewport() {
+      const view = window.visualViewport;
+      const style = document.documentElement.style;
+      style.setProperty('--view-width', `${view ? view.width : innerWidth}px`);
+      style.setProperty('--view-height', `${view ? view.height : innerHeight}px`);
+      style.setProperty('--view-left', `${view ? view.offsetLeft : 0}px`);
+      style.setProperty('--view-top', `${view ? view.offsetTop : 0}px`);
+      fitCanvas();
+    }
+    new ResizeObserver(fitCanvas).observe(game);
+    window.addEventListener('resize', fitViewport);
+    window.addEventListener('orientationchange', fitViewport);
+    window.visualViewport?.addEventListener('resize', fitViewport);
+    window.visualViewport?.addEventListener('scroll', fitViewport);
+    fitViewport();
     document.getElementById('retry').onclick = () => location.reload();
     async function enterFullscreen() {
       try {
@@ -71,17 +115,25 @@
       canvas.focus();
     }
     fullscreen.onclick = enterFullscreen;
-    document.addEventListener('fullscreenchange', () => { fullscreen.hidden = !!document.fullscreenElement; });
+    // Keep focus on the canvas until the click runs. Otherwise Godot pauses on
+    // blur and hides this button between pointer-down and click, losing the tap.
+    fullscreen.addEventListener('pointerdown', event => event.preventDefault());
+    document.addEventListener('fullscreenchange', () => {
+      fullscreen.hidden = !!document.fullscreenElement;
+      fitViewport();
+    });
     canvas.addEventListener('contextmenu', event => event.preventDefault());
     async function boot() {
       const missing = Engine.getMissingFeatures({ threads: false });
       if (missing.length) throw new Error('This browser needs WebGL 2 and WebAssembly. Try a current Safari, Chrome, Edge or Firefox.');
       await engine.startGame({
         canvas,
+        canvasResizePolicy: 0,
         onProgress(current, total) {
           if (total > 0) { progress.max = total; progress.value = current; }
         }
       });
+      fitViewport();
       progress.hidden = true;
       status.textContent = 'The city is waiting. Headphones recommended.';
       launch.hidden = false;

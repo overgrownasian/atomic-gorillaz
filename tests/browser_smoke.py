@@ -71,13 +71,10 @@ async def run():
             # Simultaneous independent fingers: run, jump, charge, then release.
             if mobile:
                 cdp = await context.new_cdp_session(page)
-                points = [{"x": 202 * scale, "y": (logical_h - 79) * scale, "id": 1},
-                          {"x": (logical_w - 62) * scale, "y": (logical_h - 147) * scale, "id": 2},
-                          {"x": (logical_w - 186) * scale, "y": (logical_h - 84) * scale, "id": 3}]
-                if height > width:
-                    points = [{"x": 270 * scale, "y": (logical_h - 140) * scale, "id": 1},
-                              {"x": (logical_w - 110) * scale, "y": (logical_h - 160) * scale, "id": 2},
-                              {"x": (logical_w - 310) * scale, "y": (logical_h - 260) * scale, "id": 3}]
+                unit = 1.5 if height > width else 1
+                points = [{"x": 200 * unit * scale, "y": (logical_h - 88 * unit) * scale, "id": 1},
+                          {"x": (logical_w - 88 * unit) * scale, "y": (logical_h - 88 * unit) * scale, "id": 2},
+                          {"x": (logical_w - 218 * unit) * scale, "y": (logical_h - 122 * unit) * scale, "id": 3}]
                 await cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": points})
                 await page.wait_for_timeout(720)
                 await page.screenshot(path=str(OUT / f"{name}-charging.png"))
